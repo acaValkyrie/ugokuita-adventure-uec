@@ -1417,6 +1417,23 @@ codex exec --skip-git-repo-check --sandbox workspace-write \
 - 動画は `tools/record_lidar_view.gd` を Movie Maker で流す（`--write-movie tmp/lidar_map.avi --fixed-fps 30`、約 19 秒）。普通の表示で 2 秒 → 点群モードで 7 秒走って 3 秒止まる → 全体マップを 2 秒開いて閉じ、1 秒 → 普通の表示に戻す。機体は設定（`user://settings.cfg` の `[robot] model`）のものが出る。
   - 遮蔽の表を作るツールや確認用のスクリプトで `GameSettings.robot_model` を書き換えたまま終わると、途中で設定が保存されたとき、遊ぶときの機体まで変わってしまう。ツールは終わるときに元に戻す。2026-11-11 には設定が `classic` になっていたが、どの実行で書き込まれたかは突き止められていない。メインのシーンを使うときは、先読み（ShaderWarmup）を途中で止めると `root.disable_3d` が true のまま残り 3D が映らないので、書き出し用スクリプトで false に戻している。
 
+## ボクセルで建物を壊す試作（2026-12-17〜18、ブランチ `voxel-destruction`）
+
+- 計画と経緯は `docs/voxel_destruction_plan.md`。ネイティブの PC 版だけで試す。本番のマップは変えていない。実装は Codex（`gpt-6.1-terra`、修正は `gpt-6-luna`）、仕様・レビュー・確認は Claude。
+- 作ったもの: `tools/voxelize_building.gd`（`hi_西11号館` を 0.25m 角の表面ボクセルにする → `voxel/data/west11.res`、グリッド 97×91×130、壁 79,505 個）、`voxel/voxel_building.gd`（16³ のチャンクごとにメッシュと ConcavePolygonShape3D。`carve_sphere` で消し、接地層 y≤1 につながらない塊を探す）、`voxel/voxel_debris.gd`（24 個以上の塊は RigidBody3D、当たり判定は凸包1つ）、`voxel/cannon.gd`（F キー）、`voxel/crash_breaker.gd`、テストシーン `tests/voxel_destruction_test.tscn`、ベンチ `tools/voxel_bench.gd`、動画用のデモ `tests/voxel_destruction_demo.gd`（`-- --demo` を付けたときだけ動く）。
+- 重さ（`tools/voxel_bench.gd`、この PC で 2026-12-18 に実行。Godot 4.7.1 ヘッドレス）:
+  - 最初のメッシュ化: 708ms。
+  - 壁に半径 2m の穴（5回）: 消去 1.2〜1.8 / つながり 1.7〜5.1 / メッシュ 5.8〜11.4 / 当たり判定 1.7〜5.7 ms（合計 約 15〜24ms）。
+  - 奥 1/4 を切り離す（縦の切れ目のあと、一階の支持を消す。26,156 個が1つの塊）: 消去 9.0 / つながり 76.6 / メッシュ 38.3 / 当たり判定 3.2 / 塊 214.2 ms（合計 約 341ms）。
+  - 一階を全面で消す（最悪の場合、72,461 個が1つの塊）: 消去 30.9 / つながり 213.0 / メッシュ 118.3 / 当たり判定 9.1 / 塊 681.1 ms（合計 約 1,052ms）。
+  - 大きな塊が離れるときに、数百 ms〜1 秒の止まりが出る。重いのは塊の RigidBody を作る処理（メッシュと凸包の点の計算）とつながりの判定。
+- 動画で見て分かったこと（Movie Maker、`--fixed-fps 10` の連番 PNG で確認）:
+  - 大砲で正面の一階にアーチ状の穴が開き、機体はそこから建物の中に入れた。中は空洞（表面だけのボクセルなので床も無い）。穴を通ったので、激突で壊す処理は一度も動かなかった。
+  - 手前 1/4 の一階を消すと、その部分が1つの塊のまま約 2.5m まっすぐ沈んで止まった。割れたり倒れたりはしない。
+  - 塊の当たり判定は凸包1つなので中身の詰まった箱になり、建物の中にいた機体は塊の中に閉じ込められた。
+- この PC の事情: 公開できない音源 14 本が無いので、同じ名前の仮の音（`grass/rustle02.ogg` の複製と無音の mp3）を置いた（`.gitignore` の対象なのでコミットされない）。無いままだと `car.gd` の preload がパースエラーになり、機体が動かない。
+- 決めること: このまま GDScript でよいか／C++（GDExtension）に移すか、ボクセルの大きさ、大きな塊を小さく割るか、本番のマップに入れるか。
+
 ## まだやっていないこと
 
 - `wall_modern`・`wall_green_tile` を貼る号館の指定
