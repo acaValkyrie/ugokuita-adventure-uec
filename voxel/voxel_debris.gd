@@ -19,18 +19,11 @@ func configure(
 		cells: PackedByteArray, coordinates: Array[Vector3i], lower: Vector3i,
 		grid_size: Vector3i, unit: float, pivot: Vector3
 ) -> void:
-	collision_layer = LAYER
-	collision_mask = 1
-	continuous_cd = true
-	mass = float(coordinates.size()) * unit * unit * unit * 600.0
-	top_level = true
-	add_to_group(GROUP)
+	_configure_body(coordinates.size(), unit)
 	var surface := Mesher.build(cells, grid_size, Vector3i.ZERO, grid_size, unit, pivot, lower)
-	_mesh_node = MeshInstance3D.new()
-	_mesh_node.mesh = surface.make_mesh(Mesher.shared_material())
-	add_child(_mesh_node)
+	_set_mesh(surface.make_mesh(Mesher.shared_material()))
 
-	var hull := ConvexPolygonShape3D.new()
+	var hull_points: PackedVector3Array
 	if coordinates.size() <= ALL_CORNER_LIMIT:
 		var corners: Dictionary[Vector3, bool] = {}
 		for cell in coordinates:
@@ -39,9 +32,41 @@ func configure(
 					for x in range(2):
 						var corner := Vector3(cell - lower + Vector3i(x, y, z)) * unit - pivot
 						corners[corner] = true
-		hull.points = PackedVector3Array(corners.keys())
+		hull_points = PackedVector3Array(corners.keys())
 	else:
-		hull.points = _exterior_hull_points(surface.vertices, unit, pivot)
+		hull_points = _exterior_hull_points(surface.vertices, unit, pivot)
+	_set_hull(hull_points)
+
+
+func configure_native(geometry: Array, cell_count: int, unit: float) -> void:
+	_configure_body(cell_count, unit)
+	var vertices: PackedVector3Array = geometry[0]
+	var normals: PackedVector3Array = geometry[1]
+	var colors: PackedColorArray = geometry[2]
+	var indices: PackedInt32Array = geometry[3]
+	var hull_points: PackedVector3Array = geometry[4]
+	_set_mesh(Mesher.Surface.mesh_from_arrays(vertices, normals, colors, indices, Mesher.shared_material()))
+	_set_hull(hull_points)
+
+
+func _configure_body(cell_count: int, unit: float) -> void:
+	collision_layer = LAYER
+	collision_mask = 1
+	continuous_cd = true
+	mass = float(cell_count) * unit * unit * unit * 600.0
+	top_level = true
+	add_to_group(GROUP)
+
+
+func _set_mesh(mesh: ArrayMesh) -> void:
+	_mesh_node = MeshInstance3D.new()
+	_mesh_node.mesh = mesh
+	add_child(_mesh_node)
+
+
+func _set_hull(points: PackedVector3Array) -> void:
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = points
 	_collision = CollisionShape3D.new()
 	_collision.shape = hull
 	add_child(_collision)

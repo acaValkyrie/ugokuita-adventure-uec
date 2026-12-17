@@ -11,10 +11,12 @@ const MAX_DEBRIS := 24
 const COLLIDER_GROUP := &"voxel_building"
 
 @export var data: Data
+@export var use_native: bool = true
 
 var wall_count: int = 0
 var last_stats: Dictionary = {}
 
+var _core: RefCounted
 var _cells := PackedByteArray()
 var _size: Vector3i
 var _unit: float
@@ -42,28 +44,42 @@ func _ready() -> void:
 		return
 	# シーンに置いた位置は、元の地図座標からの移動量として使う。
 	position += data.origin
-	_cells = data.cells.duplicate()
-	_visit.resize(_cells.size())
+	if use_native and ClassDB.class_exists(&"VoxelCore"):
+		_core = ClassDB.instantiate(&"VoxelCore") as RefCounted
+	if _core != null:
+		_core.call(&"setup", data.cells, _size)
+		wall_count = int(_core.call(&"wall_count"))
+	else:
+		_cells = data.cells.duplicate()
+		_visit.resize(_cells.size())
 	var dirty: Dictionary[Vector3i, bool] = {}
-	var index := _cells.find(1)
+	var index := data.cells.find(1)
 	while index != -1:
-		wall_count += 1
+		if _core == null:
+			wall_count += 1
 		dirty[_chunk_key(_coordinate(index))] = true
-		index = _cells.find(1, index + 1)
+		index = data.cells.find(1, index + 1)
 	_rebuild_chunks(dirty)
 
 
+func backend_name() -> String:
+	return "cpp" if _core != null else "gdscript"
+
+
 func carve_sphere(world_pos: Vector3, radius: float) -> int:
-	if _cells.is_empty() or radius <= 0.0:
+	if (_core == null and _cells.is_empty()) or radius <= 0.0:
 		return 0
 	var started := Time.get_ticks_usec()
 	var inverse := global_transform.affine_inverse()
 	var center := inverse * world_pos
+	var world_basis := global_basis
+	if _core != null:
+		var native_removed: PackedInt32Array = _core.call(&"carve_sphere", center, radius, world_basis, _unit)
+		return _finish_native_carve(native_removed, started)
 	var rows := inverse.basis.transposed()
 	var extent := Vector3(rows.x.length(), rows.y.length(), rows.z.length()) * radius
 	var lower := Vector3i(((center - extent) / _unit).floor()).max(Vector3i.ZERO)
 	var upper := (Vector3i(((center + extent) / _unit).floor()) + Vector3i.ONE).min(_size)
-	var world_basis := global_basis
 	var radius_squared := radius * radius
 	var removed := PackedInt32Array()
 	var dirty: Dictionary[Vector3i, bool] = {}
@@ -83,9 +99,12 @@ func carve_sphere(world_pos: Vector3, radius: float) -> int:
 
 # 計測で支持層を一度に抜く。上端はグリッドの範囲に含めない。
 func carve_grid_box(lower: Vector3i, upper: Vector3i) -> int:
-	if _cells.is_empty():
+	if _core == null and _cells.is_empty():
 		return 0
 	var started := Time.get_ticks_usec()
+	if _core != null:
+		var native_removed: PackedInt32Array = _core.call(&"carve_box", lower, upper)
+		return _finish_native_carve(native_removed, started)
 	lower = lower.max(Vector3i.ZERO)
 	upper = upper.min(_size)
 	var removed := PackedInt32Array()
@@ -105,19 +124,32 @@ func debris_count() -> int:
 	return _debris.size()
 
 
+func _finish_native_carve(removed: PackedInt32Array, started: int) -> int:
+	var dirty: Dictionary[Vector3i, bool] = {}
+	_mark_native_removal(removed, dirty)
+	return _finish_carve(removed, dirty, Time.get_ticks_usec() - started)
+
+
 func _finish_carve(
 		removed: PackedInt32Array, dirty: Dictionary[Vector3i, bool], remove_usec: int
 ) -> int:
 	if removed.is_empty():
 		return 0
 	var started := Time.get_ticks_usec()
-	var floating := _find_floating(removed)
+	var floating: Array
+	if _core != null:
+		floating = _core.call(&"find_floating", removed)
+	else:
+		floating = _find_floating(removed)
 	var connectivity_usec := Time.get_ticks_usec() - started
 	started = Time.get_ticks_usec()
 	var detached_count := 0
-	for component in floating:
+	for component: PackedInt32Array in floating:
 		detached_count += component.size()
-		_detach(component, dirty)
+		if _core != null:
+			_detach_native(component, dirty)
+		else:
+			_detach(component, dirty)
 	var debris_usec := Time.get_ticks_usec() - started
 	# 球と浮いた塊で汚れた面をまとめて一度だけ作り直す。
 	var rebuild_usec := _rebuild_chunks(dirty)
@@ -205,6 +237,23 @@ func _detach(component: PackedInt32Array, dirty: Dictionary[Vector3i, bool]) -> 
 		debris_cells[Mesher.index_of(cell - lower, debris_size)] = 1
 	var fragment := Debris.new()
 	fragment.configure(debris_cells, coordinates, lower, debris_size, _unit, center - Vector3(lower) * _unit)
+	_add_fragment(fragment, center)
+
+
+func _detach_native(component: PackedInt32Array, dirty: Dictionary[Vector3i, bool]) -> void:
+	_core.call(&"remove_cells", component)
+	_mark_native_removal(component, dirty)
+	var geometry: Array = _core.call(&"build_debris", component, _size, _unit)
+	var center: Vector3 = geometry[5]
+	if component.size() < MIN_DEBRIS_SIZE:
+		Effects.emit_chips(self, to_global(center))
+		return
+	var fragment := Debris.new()
+	fragment.configure_native(geometry, component.size(), _unit)
+	_add_fragment(fragment, center)
+
+
+func _add_fragment(fragment: Debris, center: Vector3) -> void:
 	if _debris.size() >= MAX_DEBRIS:
 		var oldest: Debris = _debris.pop_front()
 		remove_child(oldest)
@@ -218,9 +267,21 @@ func _detach(component: PackedInt32Array, dirty: Dictionary[Vector3i, bool]) -> 
 func _remove_cell(index: int, cell: Vector3i, dirty: Dictionary[Vector3i, bool]) -> void:
 	_cells[index] = 0
 	wall_count -= 1
+	_mark_dirty(cell, dirty)
+
+
+func _mark_native_removal(indices: PackedInt32Array, dirty: Dictionary[Vector3i, bool]) -> void:
+	wall_count = int(_core.call(&"wall_count"))
+	for index in indices:
+		_mark_dirty(_coordinate(index), dirty)
+
+
+func _mark_dirty(cell: Vector3i, dirty: Dictionary[Vector3i, bool]) -> void:
 	var key := _chunk_key(cell)
 	dirty[key] = true
 	var within := cell - key * CHUNK_SIZE
+	if Mesher.contains(within - Vector3i.ONE, Vector3i.ONE * (CHUNK_SIZE - 2)):
+		return
 	for direction in Mesher.NEIGHBORS:
 		var neighbor := within + direction
 		if not Mesher.contains(neighbor, Vector3i.ONE * CHUNK_SIZE):
@@ -236,9 +297,17 @@ func _rebuild_chunks(dirty: Dictionary[Vector3i, bool]) -> Vector2i:
 		var started := Time.get_ticks_usec()
 		var lower := key * CHUNK_SIZE
 		var upper := (lower + Vector3i.ONE * CHUNK_SIZE).min(_size)
-		var surface := Mesher.build(_cells, _size, lower, upper, _unit)
+		var surface: Mesher.Surface
+		var native_surface: Array
+		var indices: PackedInt32Array
+		if _core != null:
+			native_surface = _core.call(&"build_surface", lower, upper, _unit)
+			indices = native_surface[3]
+		else:
+			surface = Mesher.build(_cells, _size, lower, upper, _unit)
+			indices = surface.indices
 		var chunk: Chunk = _chunks.get(key)
-		if surface.indices.is_empty():
+		if indices.is_empty():
 			if chunk != null:
 				chunk.mesh_node.mesh = null
 				chunk.mesh_node.queue_free()
@@ -254,7 +323,13 @@ func _rebuild_chunks(dirty: Dictionary[Vector3i, bool]) -> Vector2i:
 			chunk = Chunk.new()
 			chunk.mesh_node = MeshInstance3D.new()
 			add_child(chunk.mesh_node)
-		chunk.mesh_node.mesh = surface.make_mesh(material)
+		if _core != null:
+			var vertices: PackedVector3Array = native_surface[0]
+			var normals: PackedVector3Array = native_surface[1]
+			var colors: PackedColorArray = native_surface[2]
+			chunk.mesh_node.mesh = Mesher.Surface.mesh_from_arrays(vertices, normals, colors, indices, material)
+		else:
+			chunk.mesh_node.mesh = surface.make_mesh(material)
 		mesh_usec += Time.get_ticks_usec() - started
 		started = Time.get_ticks_usec()
 		if chunk.body == null:
@@ -268,7 +343,11 @@ func _rebuild_chunks(dirty: Dictionary[Vector3i, bool]) -> Vector2i:
 			_chunks[key] = chunk
 		var shape := ConcavePolygonShape3D.new()
 		shape.backface_collision = false
-		shape.set_faces(surface.collision_faces())
+		if _core != null:
+			var collision_faces: PackedVector3Array = native_surface[4]
+			shape.set_faces(collision_faces)
+		else:
+			shape.set_faces(surface.collision_faces())
 		chunk.collision.shape = shape
 		collision_usec += Time.get_ticks_usec() - started
 	return Vector2i(mesh_usec, collision_usec)

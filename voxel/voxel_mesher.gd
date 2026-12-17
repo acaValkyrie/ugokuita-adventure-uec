@@ -39,12 +39,18 @@ class Surface:
 		indices.append(first + 2)
 
 	func make_mesh(material: StandardMaterial3D) -> ArrayMesh:
+		return mesh_from_arrays(vertices, normals, colors, indices, material)
+
+	static func mesh_from_arrays(
+			positions: PackedVector3Array, directions: PackedVector3Array, tints: PackedColorArray,
+			triangles: PackedInt32Array, material: StandardMaterial3D
+	) -> ArrayMesh:
 		var arrays: Array = []
 		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = vertices
-		arrays[Mesh.ARRAY_NORMAL] = normals
-		arrays[Mesh.ARRAY_COLOR] = colors
-		arrays[Mesh.ARRAY_INDEX] = indices
+		arrays[Mesh.ARRAY_VERTEX] = positions
+		arrays[Mesh.ARRAY_NORMAL] = directions
+		arrays[Mesh.ARRAY_COLOR] = tints
+		arrays[Mesh.ARRAY_INDEX] = triangles
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		mesh.surface_set_material(0, material)
