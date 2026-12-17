@@ -1433,6 +1433,21 @@ codex exec --skip-git-repo-check --sandbox workspace-write \
   - 塊の当たり判定は凸包1つなので中身の詰まった箱になり、建物の中にいた機体は塊の中に閉じ込められた。
 - この PC の事情: 公開できない音源 14 本が無いので、同じ名前の仮の音（`grass/rustle02.ogg` の複製と無音の mp3）を置いた（`.gitignore` の対象なのでコミットされない）。無いままだと `car.gd` の preload がパースエラーになり、機体が動かない。
 - 決めること: このまま GDScript でよいか／C++（GDExtension）に移すか、ボクセルの大きさ、大きな塊を小さく割るか、本番のマップに入れるか。
+- 2026-12-18、ユーザーの判断で重い処理を C++ に移した（実装は Codex `gpt-6.1-terra`）。
+  - `gdextension/`（`.gdignore` あり）に `SConstruct` と `src/voxel_core.cpp`。godot-cpp はサブモジュール（タグ `godot-4.5-stable`。4.7 用のタグは無い。`compatibility_minimum = "4.5"` で 4.7.1 から読み込めることを確かめた）。DLL は `voxel/bin/` に出し、コミットしない。
+  - ビルド: `gdextension` で `uvx scons platform=windows target=template_debug` と `target=template_release`（VS 2022 の MSVC）。
+  - 注意: この PC の VS には Windows SDK が入っておらず、Codex が SDK 10.0.26100 を作業フォルダに一時展開してビルドした（入手元はログに残っておらず未確認。展開したものは消えている）。ビルドし直すには VS Installer で Windows SDK を入れる。
+  - `VoxelCore`（RefCounted）が消去・つながりの判定・面の頂点・破片の凸包の点を受け持つ。`voxel_building.gd` は `ClassDB.class_exists(&"VoxelCore")` のときだけ使い、無ければ（DLL の無い PC、Web 版）これまでの GDScript で動く。`use_native = false` で GDScript に固定できる。
+  - 重さ（`tools/voxel_bench.gd`、GDScript → C++。両方の removed・detached・walls が一致することも確かめている）:
+
+    | 場面 | GDScript | C++ |
+    |---|---|---|
+    | 最初のメッシュ化 | 748ms | 300ms |
+    | 壁に半径 2m の穴 | 約 14〜23ms | 約 3〜10ms（大半は Godot 本体の当たり判定の作り直し） |
+    | 奥 1/4 を切り離す | 約 327ms | 約 68ms（塊 57） |
+    | 一階を全面で消す | 約 1,012ms | 約 199ms（塊 171） |
+
+  - 残りの重さは、塊ごとの GDScript 側の処理（7万個の汚れたチャンクの印付け）と、Godot 本体の凸包・当たり判定の計算。テストシーンの見た目は GDScript 版と同じだった（Movie Maker の連番 PNG で確認）。
 
 ## まだやっていないこと
 
