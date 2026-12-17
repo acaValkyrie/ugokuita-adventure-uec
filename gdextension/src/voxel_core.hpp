@@ -30,6 +30,7 @@ protected:
 
 public:
 	void setup(PackedByteArray new_cells, Vector3i new_size);
+	bool is_configured() const { return !cells.is_empty(); }
 	int32_t wall_count() const;
 	PackedInt32Array carve_sphere(Vector3 center, double radius, const Basis &world_basis, double unit);
 	PackedInt32Array carve_box(Vector3i lower, Vector3i upper);
