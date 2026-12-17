@@ -4,10 +4,7 @@
 [ext_resource type="Script" uid="uid://c73kjb0wys46o" path="res://src/camera/camera_3d.gd" id="2_cam"]
 [ext_resource type="Shader" path="res://assets/shaders/test_grid.gdshader" id="3_grid"]
 [ext_resource type="Script" path="res://tests/voxel_destruction_test.gd" id="4_test"]
-[ext_resource type="Script" path="res://voxel/voxel_building.gd" id="5_building"]
-[ext_resource type="Resource" path="res://voxel/data/west11.res" id="6_data"]
-[ext_resource type="Script" path="res://voxel/cannon.gd" id="7_cannon"]
-[ext_resource type="Script" path="res://voxel/crash_breaker.gd" id="8_crash"]
+[ext_resource type="VoxelData" path="res://voxel/data/west11.res" id="6_data"]
 [ext_resource type="FontFile" path="res://assets/fonts/noto_sans_cjk_jp_bold_ui.otf" id="9_font"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_grid"]
@@ -54,20 +51,17 @@ shadow_opacity = 0.85
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_1")
 
-[node name="Building" type="Node3D" parent="."]
-script = ExtResource("5_building")
+[node name="Building" type="VoxelBuilding" parent="."]
 data = ExtResource("6_data")
 
 [node name="VehicleBody3D" parent="." instance=ExtResource("1_car")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 0)
 mass = 30.0
 
-[node name="Cannon" type="Node" parent="VehicleBody3D"]
+[node name="Cannon" type="VoxelCannon" parent="VehicleBody3D"]
 process_physics_priority = 2
-script = ExtResource("7_cannon")
 
-[node name="CrashBreaker" type="Node" parent="." node_paths=PackedStringArray("car")]
-script = ExtResource("8_crash")
+[node name="CrashBreaker" type="VoxelCrashBreaker" parent="." node_paths=PackedStringArray("car")]
 car = NodePath("../VehicleBody3D")
 
 [node name="Camera3D" type="Camera3D" parent="."]

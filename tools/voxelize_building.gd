@@ -1,6 +1,5 @@
 extends SceneTree
 
-const VoxelDataScript := preload("res://voxel/voxel_data.gd")
 const MODEL_PATH := "res://assets/models/uec-all-v2.glb"
 const DEFAULT_PREFIX := "hi_西11号館"
 const DEFAULT_OUTPUT := "res://voxel/data/west11.res"
@@ -74,7 +73,7 @@ func _run() -> void:
 					cells[index] = 1
 					filled += 1
 
-	var data := VoxelDataScript.new()
+	var data := VoxelData.new()
 	data.voxel_size = VOXEL_SIZE
 	data.origin = origin
 	data.size = grid_size

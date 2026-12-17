@@ -1,6 +1,5 @@
 extends Node
 
-const Building := preload("res://voxel/voxel_building.gd")
 const FONT := preload("res://assets/fonts/noto_sans_cjk_jp_bold_ui.otf")
 const FIRE_TIMES: Array[float] = [1.0, 1.7, 2.4, 3.1, 3.8]
 
@@ -40,11 +39,24 @@ func _physics_process(delta: float) -> void:
 		_show_notice()
 		_carved = true
 	if _elapsed >= 21.0:
-		get_tree().quit()
+		_finish()
+
+
+func _finish() -> void:
+	set_physics_process(false)
+	var tree := get_tree()
+	if DisplayServer.get_name() == "headless":
+		# ヘッドレスでは、再生中の音を止めてから音声リソースの解放を待つ。
+		for node in tree.root.find_children("*", "AudioStreamPlayer", true, false):
+			(node as AudioStreamPlayer).stop()
+		for node in tree.root.find_children("*", "AudioStreamPlayer3D", true, false):
+			(node as AudioStreamPlayer3D).stop()
+		await tree.create_timer(0.1).timeout
+	tree.quit()
 
 
 func _carve_building() -> void:
-	var building := get_parent().get_node("Building") as Building
+	var building := get_parent().get_node("Building") as VoxelBuilding
 	var size: Vector3i = building.data.size
 	var voxel_size: float = building.data.voxel_size
 	@warning_ignore("integer_division")

@@ -1,10 +1,9 @@
 extends Node3D
 
-const Building := preload("res://voxel/voxel_building.gd")
 const SAMPLE_WINDOW_USEC := 1_000_000
 const HUD_INTERVAL_USEC := 150_000
 
-@onready var _building := $Building as Building
+@onready var _building := $Building as VoxelBuilding
 @onready var _camera := $Camera3D as Camera3D
 @onready var _hud := $Metrics/Label as Label
 
@@ -15,7 +14,7 @@ var _next_update: int = 0
 
 
 func _enter_tree() -> void:
-	var building := $Building as Building
+	var building := $Building as VoxelBuilding
 	var grid_extent := Vector3(building.data.size) * building.data.voxel_size
 	# グリッドは下に1ボクセルの余白があるので、y は元の地図の高さのままにして建物の下端を床（y=0）に乗せる。
 	var placement := Vector3(-grid_extent.x * 0.5, building.data.origin.y, 30.0 - grid_extent.z * 0.5)
