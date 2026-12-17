@@ -1448,6 +1448,13 @@ codex exec --skip-git-repo-check --sandbox workspace-write \
     | 一階を全面で消す | 約 1,012ms | 約 199ms（塊 171） |
 
   - 残りの重さは、塊ごとの GDScript 側の処理（7万個の汚れたチャンクの印付け）と、Godot 本体の凸包・当たり判定の計算。テストシーンの見た目は GDScript 版と同じだった（Movie Maker の連番 PNG で確認）。
+- 2026-12-18、ユーザーの指示で「基本全部 C++」にした（実装は Codex `gpt-6.1-terra`）。
+  - Windows SDK 10.0.26100 を VS Installer で正式に入れた（ユーザーの承認のうえ `setup.exe modify --add Microsoft.VisualStudio.Component.Windows11SDK.26100`）。これでこの PC でビルドし直せる。
+  - C++ のクラス: `VoxelData`（Resource）、`VoxelBuilding`（Node3D）、`VoxelDebris`（RigidBody3D）、`VoxelCannon`・`VoxelCrashBreaker`（Node）、演出の関数、`VoxelCore`。GDScript 版（`voxel/*.gd`）とフォールバックは消した。DLL をビルドしていない PC ではテストシーンが動かない（本番のゲームと Web 版はボクセルを使っていないので影響なし）。
+  - GDScript に残したのは、ボクセル化のツール、ベンチ、テストシーンの計測表示とデモだけ。
+  - `west11.res` は C++ の VoxelData で作り直した。cells の MD5（573a7489070af09d41917fe161bade28）・size・origin・voxel_size が作り直す前と一致した（Codex の確認）。ベンチの removed・detached・walls も前回と同じ。
+  - 重さ（`tools/voxel_bench.gd`、合計）: 最初のメッシュ化 285ms、壁に半径 2m の穴 2.5〜7.3ms、奥 1/4 を切り離す 34ms、一階を全面で消す 107ms（GDScript 版は順に 748ms、14〜23ms、327ms、1,012ms）。
+  - 録画のときに `--resolution 1280x720` を付けると、この日の環境では Movie Maker が 1152×648 で書き出し、UI がずれた。付けなければ合う。
 
 ## まだやっていないこと
 
