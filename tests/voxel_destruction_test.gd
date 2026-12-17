@@ -19,10 +19,13 @@ func _enter_tree() -> void:
 	var grid_extent := Vector3(building.data.size) * building.data.voxel_size
 	# グリッドは下に1ボクセルの余白があるので、y は元の地図の高さのままにして建物の下端を床（y=0）に乗せる。
 	var placement := Vector3(-grid_extent.x * 0.5, building.data.origin.y, 30.0 - grid_extent.z * 0.5)
+	building.position = placement - building.data.origin
 
 
 func _ready() -> void:
 	_hud.position.y = maxf(_hud.position.y, GameMenu.get_content_top())
+	if "--demo" in OS.get_cmdline_user_args():
+		add_child(preload("res://tests/voxel_destruction_demo.gd").new())
 
 
 func _physics_process(_delta: float) -> void:
